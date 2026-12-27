@@ -103,15 +103,41 @@ async function match(id, source, data) {
 			}
 		}
 
-		// 所有音源都未匹配到对应歌曲时，按配置顺序以宽松模式兜底
-		if (!audioData) {
-			for (let i = 0; i < candidate.length; i++) {
-				const source = candidate[i];
+		// 严格匹配模式（STRICT_MATCH=true，对应模块「严格匹配」开关，默认关闭）：
+		// 开启后只接受严格匹配结果，匹配不到就保留原响应（不替换），不做宽松/跨歌手兜底
+		const strictOnly =
+			(process.env.STRICT_MATCH || '').toLowerCase() === 'true';
+
+		// 兜底轮跳过 pyncmd：它按网易云 id 直接取地址，与 loose/跨歌手无关；
+		// 且其服务 music-api.gdstudio.xyz 在部分网络下超时（默认 10s）或返回 521 HTML，会拖慢整个匹配
+		const fallbackCandidates = candidate.filter((name) => name !== 'pyncmd');
+
+		// 所有音源都未匹配到对应歌曲时，按配置顺序以宽松模式兜底。
+		// 直接改同一个 audioInfo 对象，让 provider 搜索缓存命中，避免重复网络请求
+		if (!strictOnly && !audioData) {
+			audioInfo.loose = true;
+			for (let i = 0; i < fallbackCandidates.length; i++) {
+				const source = fallbackCandidates[i];
 				try {
-					audioData = await getAudioFromSource(source, {
-						...audioInfo,
-						loose: true,
-					});
+					audioData = await getAudioFromSource(source, audioInfo);
+					break;
+				} catch (e) {
+					if (e) {
+						if (e instanceof RequestCancelled) logger.debug(e);
+						else logger.error(e);
+					}
+				}
+			}
+		}
+
+		// 严格 + 宽松全部失败后，再以「跨歌手」兜底：歌名全名一致 + 版本一致 + 时长差 ≤2s
+		// 才接受不同歌手的版本（网易云条目歌手与音源库标注不一致时仍可替换）
+		if (!strictOnly && !audioData) {
+			audioInfo.allowCrossArtist = true;
+			for (let i = 0; i < fallbackCandidates.length; i++) {
+				const source = fallbackCandidates[i];
+				try {
+					audioData = await getAudioFromSource(source, audioInfo);
 					break;
 				} catch (e) {
 					if (e) {

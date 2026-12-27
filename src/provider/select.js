@@ -21,6 +21,11 @@
  * 避免用 DJ/Live/伴奏等其他版本顶替原版（如原版在酷我只有 type=1 提示音时，
  * 不能被同歌手的 DJ 版代替），兜底不到就不替换、保留原响应。
  *
+ * 跨歌手兜底（info.allowCrossArtist，仅在严格+宽松全部失败后由 match 最后一轮触发）：
+ * 网易云存在条目歌手与音源库不一致（如合集标错歌手/翻唱），该歌手在音源库查不到时，
+ * 仅接受「歌名全名一致 + 版本一致 + 双方时长差 ≤2s」的不同歌手候选（无时长信息不接受），
+ * 否则同名不同歌手的翻唱仍会被剔除。
+ *
  * 出口：默认导出 select(list, info) 取最佳候选（无合格候选返回 undefined）；
  * 附加 select.rank(list, info) 返回按得分排序的候选数组（酷我逐个 track 用）与 ENABLE_FLAC。
  */
@@ -157,7 +162,17 @@ const scoreSong = (song, info) => {
 	if (!isNameMatched(song, info)) return null;
 	if (!isVersionMatched(song, info)) return null;
 	const artist = matchArtist(song, info);
-	if (artist === 0) return null;
+	if (artist === 0) {
+		// 跨歌手兜底（info.allowCrossArtist）：仅接受歌名全名一致且双方时长差 ≤2s 的候选，
+		// 无时长信息的候选（如咪咕）不接受，避免用同名翻唱顶替原曲
+		if (
+			!info.allowCrossArtist ||
+			normalizeName(song.name) !== normalizeName(info.name) ||
+			matchDuration(song, info) !== 2
+		) {
+			return null;
+		}
+	}
 	const duration = matchDuration(song, info);
 	if (duration === -2 && !info.loose) return null;
 	const album = matchAlbum(song, info);
