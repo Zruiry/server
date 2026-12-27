@@ -74,7 +74,7 @@ const search = (info) => {
 					method: 'DoSearchForQQMusicDesktop',
 					module: 'music.search.SearchCgiService',
 					param: {
-						num_per_page: 5,
+						num_per_page: 10,
 						page_num: 1,
 						query: info.keyword,
 						search_type: 0,

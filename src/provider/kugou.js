@@ -17,6 +17,10 @@ const format = (song) => {
 		name: song['songname'],
 		duration: song['duration'] * 1000,
 		album: { id: song['album_id'], name: song['album_name'] },
+		artists: (song['singername'] || '')
+			.split('、')
+			.filter(Boolean)
+			.map((artist) => ({ name: artist })),
 	};
 };
 

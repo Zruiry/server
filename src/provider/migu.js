@@ -20,6 +20,8 @@ const format = (song) => {
 		name: song.name,
 		album: { id: album.id, name: album.name },
 		artists: (song.singers || []).map(({ id, name }) => ({ id, name })),
+		// 咪咕搜索结果带版本标签（Live版/录音室版/翻唱…），供 select 判定版本
+		tags: song.tags || [],
 	};
 };
 
@@ -48,8 +50,8 @@ const search = (info) => {
 			const list = (((jsonBody || {}).songResultData || {}).result || [])
 				.filter((song) => song && song.id)
 				.map(format);
-			const matched = select(list, info);
-			return matched ? matched.id : Promise.reject();
+			if (list.length === 0) return Promise.reject();
+			return list;
 		});
 };
 
@@ -85,6 +87,15 @@ const track = (id) =>
 		.catch(() => insure().migu.track(id));
 
 const cs = getManagedCacheStorage('provider/migu');
-const check = (info) => cs.cache(info, () => search(info)).then(track);
+
+// 候选筛选与排序统一交给 select.rank（歌名 + 版本 + 歌手 + 专辑打分，详见 unblock-patch/select.js）；
+// 咪咕搜索结果无时长字段，无合格候选时返回 reject，交给后面的音源匹配
+const check = (info) =>
+	cs.cache(info, () => search(info))
+		.then((list) => {
+			const matched = select.rank(list, info)[0];
+			return matched ? matched.id : Promise.reject();
+		})
+		.then(track);
 
 module.exports = { check, track };

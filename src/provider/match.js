@@ -103,6 +103,25 @@ async function match(id, source, data) {
 			}
 		}
 
+		// 所有音源都未匹配到对应歌曲时，按配置顺序以宽松模式兜底
+		if (!audioData) {
+			for (let i = 0; i < candidate.length; i++) {
+				const source = candidate[i];
+				try {
+					audioData = await getAudioFromSource(source, {
+						...audioInfo,
+						loose: true,
+					});
+					break;
+				} catch (e) {
+					if (e) {
+						if (e instanceof RequestCancelled) logger.debug(e);
+						else logger.error(e);
+					}
+				}
+			}
+		}
+
 		if (!audioData) {
 			throw 'No audioData!';
 		}

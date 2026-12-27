@@ -53,11 +53,13 @@ const search = (info) => {
 				jsonBody.content[1].musicpage.abslist.length < 1
 			)
 				return Promise.reject();
-			const list = jsonBody.content[1].musicpage.abslist.map(format);
-			const matched = select(list, info);
-			return matched ? matched.id : Promise.reject();
+			return jsonBody.content[1].musicpage.abslist.map(format);
 		});
 };
+
+// 酷我 convert_url2 对无版权/受限资源返回 type=1（bitrate=1），
+// 其 url 是提示音（如“酷我音源已过期”），不能当作可用音源返回给播放器
+const isUnavailable = (body) => /(?:^|\r?\n)type=1(?:\r?\n|$)/.test(body);
 
 const track = (id) => {
 	const url = crypto.kuwoapi
@@ -77,6 +79,7 @@ const track = (id) => {
 	return request('GET', url, { 'user-agent': 'okhttp/3.10.0' })
 		.then((response) => response.body())
 		.then((body) => {
+			if (isUnavailable(body)) return Promise.reject();
 			const url = (body.match(/http[^\s$"]+/) || [])[0];
 			return url || Promise.reject();
 		})
@@ -84,6 +87,20 @@ const track = (id) => {
 };
 
 const cs = getManagedCacheStorage('provider/kuwo');
-const check = (info) => cs.cache(info, () => search(info)).then(track);
+
+// 候选筛选与排序统一交给 select.rank（歌名 + 版本 + 歌手 + 时长/专辑打分，
+// 详见 unblock-patch/select.js）；酷我 track 对无版权资源可能返回「音源已过期」提示音，
+// 因此取前 3 个合格候选逐个尝试播放地址
+const pickCandidates = (list, info) => select.rank(list, info).slice(0, 3);
+
+const check = (info) =>
+	cs.cache(info, () => search(info)).then((list) => {
+		const candidates = pickCandidates(list, info);
+		const tryTrack = ([song, ...rest]) => {
+			if (!song) return Promise.reject();
+			return track(song.id).catch(() => tryTrack(rest));
+		};
+		return tryTrack(candidates);
+	});
 
 module.exports = { check, track };
